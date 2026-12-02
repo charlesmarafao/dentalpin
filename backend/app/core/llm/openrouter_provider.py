@@ -15,6 +15,8 @@ mandatory PHI redactor still runs upstream of every provider.
 
 from __future__ import annotations
 
+import os
+
 from app.core.llm.base import LLMConfigError
 from app.core.llm.openai_provider import OpenAIProvider
 

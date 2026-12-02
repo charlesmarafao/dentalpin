@@ -1,15 +1,15 @@
-"""Public intake endpoint — the clinic's website posts enquiries here.
+"""Public intake endpoint â€” the clinic's website posts enquiries here.
 
 No clinic context, no require_permission: the intake key *is* the auth
 (same shape as notifications/public_router.py). Do not add
-get_clinic_context "for consistency" — it would require a JWT the
+get_clinic_context "for consistency" â€” it would require a JWT the
 website does not have.
 
 Two rules this file must keep:
 
 1. **The response never varies by branch** (D12). No different status,
    body, wording or obvious timing between "new lead", "recall queued"
-   and "matched an opted-out patient" — otherwise the endpoint is an
+   and "matched an opted-out patient" â€” otherwise the endpoint is an
    unauthenticated oracle for "is this phone one of your patients?".
 2. **The plaintext key is never stored or logged.** Only its SHA-256 is
    used, including as the rate-limit bucket name.
@@ -42,7 +42,7 @@ _ACK = ApiResponse(data=LeadIntakeAck(received=True))
 def _key_rejected() -> HTTPException:
     """One generic 401, built fresh per raise.
 
-    Missing, unknown and inactive keys are indistinguishable on purpose —
+    Missing, unknown and inactive keys are indistinguishable on purpose â€”
     the caller must not learn which case it hit.
     """
     return HTTPException(
@@ -54,7 +54,7 @@ def _key_rejected() -> HTTPException:
 def _by_lead_key(request: Request) -> str:
     """Rate-limit bucket: sha256 of the presented key.
 
-    Never the raw header — the secret must not sit in limiter state.
+    Never the raw header â€” the secret must not sit in limiter state.
     """
     raw = request.headers.get("X-Lead-Key") or ""
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -93,13 +93,13 @@ async def intake_lead(
     """Accept one enquiry from the clinic's website.
 
     Cheapest rejection first: honeypot, body size, key, daily cap. The
-    outcome is discarded — a matched enquiry must not be distinguishable
+    outcome is discarded â€” a matched enquiry must not be distinguishable
     from a new one (D12).
     """
-    # 1. Honeypot: a bot must see success, and nothing is written — not
+    # 1. Honeypot: a bot must see success, and nothing is written â€” not
     #    even a recall.
     if data.website.strip():
-        logger.info("leads: honeypot triggered — enquiry discarded")
+        logger.info("leads: honeypot triggered â€” enquiry discarded")
         return _ACK
 
     # 2. Key: the whole security model. One generic 401 for missing,
@@ -179,9 +179,7 @@ async def evolution_whatsapp_webhook(
         return _ACK
 
     push_name = str(data.get("pushName") or "").strip()
-    parts = push_name.split(None, 1) if push_name else []
-    first_name = parts[0] if parts else "WhatsApp"
-    last_name = parts[1] if len(parts) > 1 else phone
+    full_name = (push_name or f"WhatsApp {phone}")[:200]
 
     msg_obj = data.get("message") or {}
     text = (
@@ -189,18 +187,17 @@ async def evolution_whatsapp_webhook(
         or (msg_obj.get("extendedTextMessage") or {}).get("text")
         or ""
     )
-    notes = f"[WhatsApp] {text}"[:500] if text else "[WhatsApp] Primeiro contato"
+    description = f"[WhatsApp] {text}"[:4000] if text else "[WhatsApp] Primeiro contato"
 
     try:
         await LeadIntakeService.route(
             db,
             clinic_id,
             {
-                "first_name": first_name[:100],
-                "last_name": last_name[:100],
-                "phone": f"+{phone}" if not phone.startswith("+") else phone,
-                "source": "whatsapp",
-                "notes": notes,
+                "full_name": full_name,
+                "phone": (f"+{phone}" if not phone.startswith("+") else phone)[:32],
+                "motive": "WhatsApp",
+                "description": description,
             },
             recommended_by=None,
         )

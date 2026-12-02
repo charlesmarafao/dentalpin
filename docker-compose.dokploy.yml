@@ -73,6 +73,9 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       SEED_ON_STARTUP: ${SEED_ON_STARTUP:-0}
       SEED_LANG: ${SEED_LANG:-pt}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
     volumes:
       - storage_data:/app/storage
     depends_on:

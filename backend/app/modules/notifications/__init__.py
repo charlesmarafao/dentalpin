@@ -11,6 +11,7 @@ from app.core.plugins import BaseModule
 from app.core.scheduling import ScheduledJob
 
 from . import channels  # noqa: F401 — registers the built-in EmailAdapter at import
+from . import evolution_adapter  # noqa: F401 — registers EvolutionAdapter when EVOLUTION_API_URL is set
 from .models import (
     ClinicChannelSettings,
     ClinicNotificationSettings,

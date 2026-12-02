@@ -136,3 +136,75 @@ async def intake_lead(
         recommended_by=None,
     )
     return _ACK
+
+
+@public_router.post(
+    "/webhook/evolution",
+    response_model=ApiResponse[LeadIntakeAck],
+    status_code=status.HTTP_200_OK,
+)
+async def evolution_whatsapp_webhook(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    x_lead_key: Annotated[str | None, Header(alias="X-Lead-Key")] = None,
+    key: str | None = None,
+) -> ApiResponse[LeadIntakeAck]:
+    """Receive Evolution API MESSAGES_UPSERT webhooks and capture WhatsApp leads."""
+    intake_key = x_lead_key or key
+    if not intake_key:
+        raise _key_rejected()
+    clinic_id = await LeadIntakeKeyService.resolve_clinic_id(db, intake_key)
+    if clinic_id is None:
+        raise _key_rejected()
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return _ACK
+
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return _ACK
+
+    msg_key = data.get("key") or {}
+    if msg_key.get("fromMe"):
+        return _ACK
+
+    remote_jid = str(msg_key.get("remoteJid") or "")
+    if not remote_jid or remote_jid.endswith("@g.us") or "broadcast" in remote_jid:
+        return _ACK
+
+    phone = remote_jid.split("@")[0].strip()
+    if not phone:
+        return _ACK
+
+    push_name = str(data.get("pushName") or "").strip()
+    parts = push_name.split(None, 1) if push_name else []
+    first_name = parts[0] if parts else "WhatsApp"
+    last_name = parts[1] if len(parts) > 1 else phone
+
+    msg_obj = data.get("message") or {}
+    text = (
+        msg_obj.get("conversation")
+        or (msg_obj.get("extendedTextMessage") or {}).get("text")
+        or ""
+    )
+    notes = f"[WhatsApp] {text}"[:500] if text else "[WhatsApp] Primeiro contato"
+
+    try:
+        await LeadIntakeService.route(
+            db,
+            clinic_id,
+            {
+                "first_name": first_name[:100],
+                "last_name": last_name[:100],
+                "phone": f"+{phone}" if not phone.startswith("+") else phone,
+                "source": "whatsapp",
+                "notes": notes,
+            },
+            recommended_by=None,
+        )
+    except Exception:
+        logger.exception("leads: failed to process Evolution webhook for clinic %s", clinic_id)
+
+    return _ACK

@@ -56,6 +56,8 @@ class EvolutionAdapter:
 
     channel = Channel.WHATSAPP
     adapter_name = "whatsapp_evolution"
+    requires_provider_template = False
+    requires_whatsapp_opt_in = False
 
     async def supports(self, db: AsyncSession, clinic_id: UUID) -> bool:
         url, key, instance = _config()

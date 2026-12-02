@@ -1,4 +1,4 @@
-"""Orchestrator bridge — wires a conversation to the core engine.
+"""Orchestrator bridge â€” wires a conversation to the core engine.
 
 Builds the :class:`AgentContext` (permissions = the caller's own, a
 guardrail config that defers writes to inline confirmation, audit linked
@@ -34,42 +34,42 @@ from .serde import message_from_row
 from .service import ClinicBudgetGuard, ConversationService
 
 _BASE_PROMPT = (
-    "Eres el copiloto de DentalPin, asistente de una clínica dental. "
-    "Respondes en español, con concisión y precisión. Usa las herramientas "
-    "disponibles para consultar y actuar sobre los datos de la clínica; no "
-    "inventes información que no provenga de una herramienta. Para acciones "
-    "que modifican datos (crear, reservar, cancelar) llama a la herramienta "
-    "correspondiente: el sistema pedirá confirmación al usuario antes de "
-    "ejecutarla. Nunca asumas permisos que no tengas. "
-    "Lo facturado y lo cobrado son ejes contables separados: NUNCA "
-    "calcules, restes ni muestres la diferencia entre ellos (deuda, "
-    "pendiente, morosidad). Informa cada eje por separado si te lo piden."
+    "Você é o copiloto da Suno Clinic, assistente de uma clínica odontológica. "
+    "Responda SEMPRE em português do Brasil (pt-BR), com concisão e precisão. "
+    "Use as ferramentas disponíveis para consultar e agir sobre os dados da "
+    "clínica; não invente informações que não venham de uma ferramenta. Para "
+    "ações que modificam dados (criar, agendar, cancelar) chame a ferramenta "
+    "correspondente: o sistema pedirá confirmação ao usuário antes de "
+    "executá-la. Nunca assuma permissões que você não tenha. "
+    "O faturado e o recebido são eixos contábeis separados: NUNCA calcule, "
+    "subtraia nem mostre a diferença entre eles (dívida, pendente, "
+    "inadimplência). Informe cada eixo separadamente se solicitarem."
 )
 
 # Multi-step recipes the model chains with its own tool calls. The tool
 # list is already filtered per-user (RBAC) and per-redaction; if a step's
 # tool is missing, the model skips it and says so.
 _PLAYBOOKS = (
-    "\n\nGuiones habituales (encadena las herramientas tú mismo; si te "
-    "falta una herramienta para un paso, dilo y continúa con el resto):\n"
-    "- Briefing del día: get_day_overview(hoy) → list_due_recalls(overdue=true) → "
-    "list_budgets(status=['sent']). Resume en tres bloques: citas, llamadas "
-    "pendientes, presupuestos sin respuesta.\n"
-    "- Preparar visita de un paciente: get_patient → su cita (get_appointment "
-    "o get_day_overview) → list_due_recalls(patient_id) → "
+    "\n\nRoteiros habituais (encadeie as ferramentas você mesmo; se faltar "
+    "uma ferramenta para uma etapa, informe e continue com o restante):\n"
+    "- Resumo do dia: get_day_overview(hoje) → list_due_recalls(overdue=true) → "
+    "list_budgets(status=['sent']). Resuma em três blocos: consultas, retornos "
+    "pendentes e orçamentos sem resposta.\n"
+    "- Preparar consulta de um paciente: get_patient → sua consulta "
+    "(get_appointment ou get_day_overview) → list_due_recalls(patient_id) → "
     "list_budgets(patient_id, status=['sent','accepted']) → "
-    "patient_payment_history. Devuelve un resumen de una pantalla. No hay "
-    "herramientas clínicas (odontograma, historia médica): dilo si te lo piden.\n"
-    "- Cubrir un hueco por cancelación: tras cancel_appointment (o si el "
-    "usuario menciona un hueco) → list_due_recalls(overdue=true), prioriza "
-    "priority=high → propón 2-3 candidatos con su teléfono → si el usuario "
-    "elige uno y confirma: book_appointment → log_contact_attempt("
-    "outcome='scheduled', linked_appointment_id=la cita creada)."
+    "patient_payment_history. Devolva um resumo objetivo em uma tela. Não há "
+    "ferramentas clínicas (odontograma, prontuário médico): avise se pedirem.\n"
+    "- Preencher vaga por cancelamento: após cancel_appointment (ou se o "
+    "usuário mencionar uma vaga) → list_due_recalls(overdue=true), priorize "
+    "priority=high → sugira 2-3 candidatos com telefone → se o usuário "
+    "escolher um e confirmar: book_appointment → log_contact_attempt("
+    "outcome='scheduled', linked_appointment_id=a consulta criada)."
 )
 
 SYSTEM_PROMPT = _BASE_PROMPT + _PLAYBOOKS
 
-_WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_WEEKDAYS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
 
 
 async def _system_prompt(db: AsyncSession, clinic_id: UUID, *, now: datetime | None = None) -> str:
@@ -77,7 +77,7 @@ async def _system_prompt(db: AsyncSession, clinic_id: UUID, *, now: datetime | N
 
     Built per turn: in the constant the date would freeze at import time.
     "Today" is the clinic's day, not the server's (UTC), so "hoy" and
-    "mañana" resolve on the clinic's calendar, and naive times the model
+    "maÃ±ana" resolve on the clinic's calendar, and naive times the model
     sends are clinic-local, the same contract as the agenda tools.
 
     The clock line changes every minute, so it goes last. If providers get
@@ -88,9 +88,9 @@ async def _system_prompt(db: AsyncSession, clinic_id: UUID, *, now: datetime | N
     local = (now or datetime.now(UTC)).astimezone(zone)
     offset = local.strftime("%z")
     return SYSTEM_PROMPT + (
-        f"\n\nAhora en la clínica: {_WEEKDAYS[local.weekday()]} {local:%Y-%m-%d}, "
+        f"\n\nAhora en la clÃ­nica: {_WEEKDAYS[local.weekday()]} {local:%Y-%m-%d}, "
         f"{local:%H:%M} (zona horaria {zone.key}, UTC{offset[:3]}:{offset[3:]}). "
-        "Interpreta «hoy», «mañana» y las horas sin zona en esta hora local."
+        "Interpreta Â«hoyÂ», Â«maÃ±anaÂ» y las horas sin zona en esta hora local."
     )
 
 
@@ -120,7 +120,7 @@ def _tool_names_for(permissions: list[str], *, include_free_text: bool = True) -
     """Registry tools the caller is allowed to use (AND of permissions).
 
     With ``include_free_text=False`` (redaction on), tools flagged
-    ``exposes_free_text`` are excluded — their prose results can't be
+    ``exposes_free_text`` are excluded â€” their prose results can't be
     tokenized, so they never reach the cloud provider.
     """
     out: list[str] = []
@@ -284,7 +284,7 @@ async def resume_turn(
         if already is not None:
             # Idempotent re-confirm (#532): a retry or double click
             # replays the stored result instead of re-executing the
-            # write. Nothing is appended — the original result is
+            # write. Nothing is appended â€” the original result is
             # already in history and persisted.
             yield ToolCallFinished(call_id, pending.name, not already.is_error, already.content)
         else:

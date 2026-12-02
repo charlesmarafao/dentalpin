@@ -4,7 +4,7 @@
  * Used by ``/p/budget/<token>`` (ADR 0006). Mobile-first.
  *
  * A page may set ``definePageMeta({ publicChrome: false })`` to drop the
- * DentalPin header and footer: the online booking page shows the clinic's own
+ * Suno Clinic header and footer: the online booking page shows the clinic's own
  * branding and is embedded in the clinic website.
  */
 const showChrome = computed(() => useRoute().meta.publicChrome !== false)
@@ -21,7 +21,7 @@ const showChrome = computed(() => useRoute().meta.publicChrome !== false)
           name="i-lucide-tooth"
           class="w-6 h-6 text-[var(--ui-primary)]"
         />
-        <span class="font-semibold tracking-tight">DentalPin</span>
+        <span class="font-semibold tracking-tight">Suno Clinic</span>
       </div>
     </header>
     <main class="flex-1">
@@ -31,7 +31,7 @@ const showChrome = computed(() => useRoute().meta.publicChrome !== false)
       v-if="showChrome"
       class="border-t border-[var(--ui-border)] py-4 text-center text-xs text-[var(--ui-text-muted)]"
     >
-      <span>DentalPin · {{ new Date().getFullYear() }}</span>
+      <span>Suno Clinic · {{ new Date().getFullYear() }}</span>
     </footer>
   </div>
 </template>

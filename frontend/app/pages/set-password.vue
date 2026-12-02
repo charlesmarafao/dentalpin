@@ -70,7 +70,7 @@ async function verified() {
     <div class="text-center mb-6">
       <img
         src="/logo-icon.svg"
-        alt="DentalPin"
+        alt="Suno Clinic"
         width="56"
         height="56"
         class="mx-auto mb-3"

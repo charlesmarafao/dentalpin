@@ -30,4 +30,5 @@ class OpenRouterProvider(OpenAIProvider):
     def __init__(self, *, api_key: str) -> None:
         if not api_key:
             raise LLMConfigError("OpenRouter provider requires OPENROUTER_API_KEY")
-        super().__init__(api_key=api_key, base_url=OPENROUTER_BASE_URL)
+        base_url = os.environ.get("OPENROUTER_BASE_URL") or OPENROUTER_BASE_URL
+        super().__init__(api_key=api_key, base_url=base_url)

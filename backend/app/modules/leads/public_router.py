@@ -258,3 +258,140 @@ async def _sync_lead_to_twenty(full_name: str, phone_digits: str) -> None:
             )
     except Exception:
         logger.exception("leads: failed to sync WhatsApp lead %s to Twenty CRM", digits)
+
+
+@public_router.get("/bot/slots")
+async def bot_available_slots(
+    date: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    x_lead_key: Annotated[str | None, Header(alias="X-Lead-Key")] = None,
+    key: str | None = None,
+) -> dict:
+    """Return available 1-hour appointment slots for a given YYYY-MM-DD date (for Dify bot)."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from app.modules.agenda.models import Appointment
+
+    intake_key = x_lead_key or key
+    if not intake_key:
+        raise _key_rejected()
+    clinic_id = await LeadIntakeKeyService.resolve_clinic_id(db, intake_key)
+    if clinic_id is None:
+        raise _key_rejected()
+
+    tz_br = timezone(timedelta(hours=-3))
+    try:
+        day = datetime.strptime(date.strip(), "%Y-%m-%d").replace(tzinfo=tz_br)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Use date format YYYY-MM-DD") from exc
+
+    day_start = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + timedelta(days=1)
+
+    rows = (
+        await db.execute(
+            select(Appointment).where(
+                Appointment.clinic_id == clinic_id,
+                Appointment.start_time >= day_start,
+                Appointment.start_time < day_end,
+                Appointment.status.notin_(("cancelled", "no_show")),
+            )
+        )
+    ).scalars().all()
+
+    candidate_hours = [9, 10, 11, 14, 15, 16, 17]
+    available = []
+    for h in candidate_hours:
+        slot_start = day.replace(hour=h, minute=0, second=0, microsecond=0)
+        slot_end = slot_start + timedelta(hours=1)
+        conflict = any(a.start_time < slot_end and a.end_time > slot_start for a in rows)
+        if not conflict:
+            available.append(f"{h:02d}:00")
+
+    return {"date": date, "available_slots": available}
+
+
+@public_router.post("/bot/book")
+async def bot_book_appointment(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    x_lead_key: Annotated[str | None, Header(alias="X-Lead-Key")] = None,
+    key: str | None = None,
+) -> dict:
+    """Create a scheduled appointment in DentalPin directly from the Dify WhatsApp bot."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from app.core.auth.models import User
+    from app.modules.agenda.models import Appointment
+    from app.modules.patients.models import Patient
+
+    intake_key = x_lead_key or key
+    if not intake_key:
+        raise _key_rejected()
+    clinic_id = await LeadIntakeKeyService.resolve_clinic_id(db, intake_key)
+    if clinic_id is None:
+        raise _key_rejected()
+
+    body = await request.json()
+    full_name = str(body.get("full_name") or "").strip()
+    phone = str(body.get("phone") or "").strip()
+    date_str = str(body.get("date") or "").strip()
+    time_str = str(body.get("time") or "").strip()
+    treatment_type = str(body.get("treatment_type") or "Avaliação").strip()[:100]
+
+    if not (full_name and phone and date_str and time_str):
+        raise HTTPException(status_code=400, detail="full_name, phone, date, and time are required")
+
+    tz_br = timezone(timedelta(hours=-3))
+    try:
+        start_dt = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M").replace(tzinfo=tz_br)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Use date=YYYY-MM-DD and time=HH:MM") from exc
+    end_dt = start_dt + timedelta(hours=1)
+
+    # Find or create patient by phone digits
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    patients = (
+        await db.execute(select(Patient).where(Patient.clinic_id == clinic_id))
+    ).scalars().all()
+    patient = next(
+        (p for p in patients if digits and "".join(c for c in (p.phone or "") if c.isdigit()).endswith(digits[-9:])),
+        None,
+    )
+    if patient is None:
+        parts = full_name.split(None, 1)
+        patient = Patient(
+            clinic_id=clinic_id,
+            first_name=parts[0][:100],
+            last_name=(parts[1] if len(parts) > 1 else "")[:100],
+            phone=f"+{digits}" if digits and not phone.startswith("+") else phone[:32],
+        )
+        db.add(patient)
+        await db.flush()
+
+    prof = (
+        await db.execute(select(User).where(User.clinic_id == clinic_id, User.is_active.is_(True)).limit(1))
+    ).scalar_one_or_none()
+    if prof is None:
+        raise HTTPException(status_code=500, detail="No active professional found for clinic")
+
+    appt = Appointment(
+        clinic_id=clinic_id,
+        patient_id=patient.id,
+        professional_id=prof.id,
+        start_time=start_dt,
+        end_time=end_dt,
+        treatment_type=treatment_type,
+        status="scheduled",
+    )
+    db.add(appt)
+    await db.commit()
+
+    return {
+        "booked": True,
+        "appointment_id": str(appt.id),
+        "patient_name": f"{patient.first_name} {patient.last_name}".strip(),
+        "date": date_str,
+        "time": time_str,
+        "treatment_type": treatment_type,
+    }

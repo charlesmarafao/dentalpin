@@ -204,4 +204,57 @@ async def evolution_whatsapp_webhook(
     except Exception:
         logger.exception("leads: failed to process Evolution webhook for clinic %s", clinic_id)
 
+    await _sync_lead_to_twenty(full_name, phone)
+
     return _ACK
+async def _sync_lead_to_twenty(full_name: str, phone_digits: str) -> None:
+    """Mirror new WhatsApp leads into Twenty CRM (deduplicated by phone)."""
+    import os
+    import httpx
+
+    base_url = (os.environ.get("TWENTY_API_URL") or "").rstrip("/")
+    api_key = os.environ.get("TWENTY_API_KEY") or ""
+    if not (base_url and api_key):
+        return
+
+    digits = "".join(ch for ch in phone_digits if ch.isdigit())
+    if not digits:
+        return
+
+    if digits.startswith("55") and len(digits) >= 12:
+        calling_code, country_code, local_num = "+55", "BR", digits[2:]
+    else:
+        calling_code, country_code, local_num = "+", "", digits
+
+    parts = full_name.strip().split(None, 1)
+    first_name = parts[0] if parts else "WhatsApp"
+    last_name = parts[1] if len(parts) > 1 else ""
+
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as http:
+            check = await http.get(
+                f"{base_url}/rest/people",
+                headers=headers,
+                params={"filter": f"phones.primaryPhoneNumber[eq]:{local_num}", "limit": 1},
+            )
+            if check.status_code == 200:
+                people = ((check.json() or {}).get("data") or {}).get("people") or []
+                if people:
+                    return
+
+            await http.post(
+                f"{base_url}/rest/people",
+                headers=headers,
+                json={
+                    "name": {"firstName": first_name[:100], "lastName": last_name[:100]},
+                    "phones": {
+                        "primaryPhoneNumber": local_num,
+                        "primaryPhoneCountryCode": country_code,
+                        "primaryPhoneCallingCode": calling_code,
+                    },
+                    "jobTitle": "Lead WhatsApp",
+                },
+            )
+    except Exception:
+        logger.exception("leads: failed to sync WhatsApp lead %s to Twenty CRM", digits)
